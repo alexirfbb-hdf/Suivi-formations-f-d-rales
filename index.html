@@ -731,7 +731,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzx_yE_nMLFxLIG28tydeuFq2
 // Toutes les sorties mail arrivent UNIQUEMENT ici (adresse fixée dans le script Apps Script)
 var ME = 'agodart@hdfbasket.org';
 // Version du script Apps Script attendue par cette app (voir VERSION_SCRIPT dans Code.gs)
-var VERSION_ATTENDUE = '2026-11-25';
+var VERSION_ATTENDUE = '2026-11-30';
 var versionScript = '';
 
 var sessions = [], formateurs = [], currentSession = null;
@@ -952,6 +952,7 @@ function bilanSession(s) {
   var restes = construireTaches(s, today, getDelais()).filter(function(t) { return !t.done; });
   var finie = !!dernier && dernier < today;
   if (finie && s.statut_diplomes !== 'Complet') restes.push({ titre: 'Diplômes / attestations à envoyer', echeance: today });
+  if (finie && !s.bilan_cloture) restes.push({ titre: 'Virements / bilan financier à clôturer (💶 + vir.)', echeance: today });
   return {
     sansDates: !pres.length,
     finie: finie,
@@ -1073,7 +1074,9 @@ function renderTDB() {
 
     // Virements
     var virList = (s.virement_info || '').split('|').map(function(v){return v.trim();}).filter(Boolean);
-    var virHtml = virList.map(function(v){return '<div style="font-size:10.5px;white-space:nowrap;">'+v+'</div>';}).join('');
+    var virHtml = virList.map(function(v){return '<div style="font-size:10.5px;white-space:nowrap;'+(s.bilan_cloture?'color:var(--ink-s);':'')+'">'+v+'</div>';}).join('');
+    if (s.bilan_cloture) virHtml = '<div class="badge ok" style="font-size:10.5px;margin-bottom:3px;white-space:nowrap;" title="Tous les virements sont faits — bilan financier clôturé">✓ Bilan clôturé'
+      + (qsDate(s.bilan_cloture) ? ' le ' + qsDate(s.bilan_cloture).substring(0,5) : '') + '</div>' + virHtml;
     virHtml += '<button class="tdb-action" onclick="event.stopPropagation();openVirement(\''+s.id+'\')" title="Gérer les virements">+ vir.</button>';
 
     // Lien Kalisport dans code
@@ -1541,7 +1544,12 @@ function openVirement(id) {
   }).join('');
   document.getElementById('virement-content').innerHTML =
     '<div id="vir-lignes">'+rows+'</div>' +
-    '<button class="btn-g" style="font-size:12px;margin-top:4px;" onclick="ajouterLigneVirement()">+ Ajouter un virement</button>';
+    '<button class="btn-g" style="font-size:12px;margin-top:4px;" onclick="ajouterLigneVirement()">+ Ajouter un virement</button>' +
+    '<label style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;padding:10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:13px;cursor:pointer;">' +
+      '<input type="checkbox" id="vir-cloture" style="width:16px;height:16px;margin-top:1px;" '+(virementSession.bilan_cloture?'checked':'')+'>' +
+      '<span><strong>Tous les virements sont faits — bilan financier clôturé</strong>' +
+      (virementSession.bilan_cloture && qsDate(virementSession.bilan_cloture) ? '<br><span style="font-size:11.5px;color:var(--ink-s);">Clôturé le '+qsDate(virementSession.bilan_cloture)+'</span>' : '') +
+      '</span></label>';
   if (!lignes.length) ajouterLigneVirement();
   document.getElementById('modal-virement').classList.add('open');
 }
@@ -1557,13 +1565,14 @@ async function saveVirement() {
   var lignes = Array.from(document.querySelectorAll('.vir-ligne'))
     .map(function(i){return i.value.trim();}).filter(Boolean);
   var info = lignes.join(' | ');
-  var res = await api('updateSession', { id: virementSession.id, fields: { virement_info: info } });
+  var cloture = document.getElementById('vir-cloture').checked;
+  var fields = { virement_info: info, bilan_cloture: cloture ? (virementSession.bilan_cloture || isoAujourdhui()) : '' };
+  var res = await api('updateSession', { id: virementSession.id, fields: fields });
   if (res && res.error) { toast('Erreur: ' + res.error); return; }
-  var s = sessions.find(function(x){return x.id===virementSession.id;});
-  if (s) s.virement_info = info;
+  majSessionLocale(virementSession.id, fields);
   closeAll();
-  renderTDB();
-  toast('✓ Virement(s) enregistré(s)');
+  renderTDB(); renderTaches();
+  toast(cloture ? '✓ Virements enregistrés — bilan financier clôturé' : '✓ Virement(s) enregistré(s)');
 }
 async function reloadTaches() {
   await loadSessions(true);
@@ -1885,7 +1894,7 @@ function exportTDB() {
     ['Formateur', function(s){ return [s.formateur_civilite,s.formateur_nom,s.formateur_prenom].filter(Boolean).join(' '); }],
     ['Email formateur','formateur_email'],['Payés','paiement_manuel'],['Admis H','admis_m_manuel'],['Admis F','admis_f_manuel'],
     ['QS envoi 1','statut_qs_envoi1'],['QS relance','statut_qs_relance'],['Diplômes','statut_diplomes'],
-    ['Doc salarié','doc_salarie'],['Virements','virement_info'],['Rém. formateur','rem_formateur'],
+    ['Doc salarié','doc_salarie'],['Virements','virement_info'],['Bilan clôturé le','bilan_cloture'],['Rém. formateur','rem_formateur'],
     ['Dernier point','date_revue'],['État', function(s){ return estTerminee(s) ? 'Terminée' : 'En cours'; }]
   ];
   var esc = function(v) { v = v === undefined || v === null ? '' : String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; };
