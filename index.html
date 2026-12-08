@@ -526,7 +526,7 @@ select.dec-non-admis option[value="NON ADMIS"]{background:#fee2e2;color:#991b1b;
         <div class="field-row">
           <div class="field"><label>Code Kalisport</label><input id="f-code" placeholder="BFJ12, BFE3, DETB-CS1…"></div>
           <div class="field"><label>Type</label>
-            <select id="f-type">
+            <select id="f-type" onchange="majChampsRepas()">
               <optgroup label="DETB"><option>DETB-CS1</option><option>DETB-CS2</option><option>DETB-CS3</option><option>DETB-CS4</option><option>DETB-CS5</option><option>DETB-CS6</option><option>DETB-CS7</option><option>DETB-CS8</option><option>DETB-CS9</option><option>DETB-CS10</option></optgroup>
               <optgroup label="Brevet Fédéral"><option>Brevet Fédéral Enfants</option><option>Brevet Fédéral Jeunes</option><option>Brevet Fédéral Adultes</option></optgroup>
               <optgroup label="Autres formations"><option>Basket Bien-être</option><option>Micro Basket</option><option>Métier Resp. Technique</option><option>Évaluation DETB</option></optgroup>
@@ -540,7 +540,7 @@ select.dec-non-admis option[value="NON ADMIS"]{background:#fee2e2;color:#991b1b;
             <input id="f-secteur" list="secteurs-dl" placeholder="OISE, AISNE, NORD…">
             <datalist id="secteurs-dl"></datalist>
           </div>
-<div class="field"><label>Repas (global)</label>
+<div class="field" id="f-repas-global-champ"><label>Repas (global)</label>
             <select id="f-repas-global">
               <option value="">—</option>
               <option value="Repas prévu par l'organisateur">Repas prévu par l'organisateur</option>
@@ -731,7 +731,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzx_yE_nMLFxLIG28tydeuFq2
 // Toutes les sorties mail arrivent UNIQUEMENT ici (adresse fixée dans le script Apps Script)
 var ME = 'agodart@hdfbasket.org';
 // Version du script Apps Script attendue par cette app (voir VERSION_SCRIPT dans Code.gs)
-var VERSION_ATTENDUE = '2026-11-30';
+var VERSION_ATTENDUE = '2026-12-08 b';
 var versionScript = '';
 
 var sessions = [], formateurs = [], currentSession = null;
@@ -1368,7 +1368,7 @@ function remplacerVariables(template, s, presentiel) {
     var d = parseDateLocal(c.date);
     var dateStr = d ? d.toLocaleDateString('fr-FR', {weekday:'long',day:'numeric',month:'long',year:'numeric'}) : c.date;
     dateStr = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
-    return (i+1) + '. Présentiel '+(i+1)+'\n   Le '+dateStr+(c.horaires?' de '+c.horaires:'')+(c.lieu?'\n   à '+c.lieu:'')+(c.repas?'\n   '+c.repas:'');
+    return (i+1) + '. Présentiel '+(i+1)+'\n   Le '+dateStr+(c.horaires?' de '+c.horaires:'')+(c.lieu?'\n   à '+c.lieu:'')+(c.repas&&!isBF?'\n   '+c.repas:'');
   }).join('\n\n');
 
   var vars = {
@@ -1410,6 +1410,8 @@ function remplacerVariables(template, s, presentiel) {
   };
 
   var result = template || '';
+  // Brevets Fédéraux : plus de repas proposé → on retire la ligne « Déjeuner : [REPAS] » du modèle
+  if (isBF) result = result.replace(/^[^\n]*\[REPAS\][^\n]*\n?(\s*\n)?/gm, '');
   if (vars && typeof vars === 'object') {
     Object.keys(vars).forEach(function(k) {
       result = result.split(k).join(vars[k] || '');
@@ -2051,6 +2053,7 @@ var formModeKal = false;
  * Si le type n'existe pas dans la liste, il y est ajouté tel quel : il n'est JAMAIS remplacé par un autre.
  */
 function choisirType(type) {
+  setTimeout(majChampsRepas, 0);
   var sel = document.getElementById('f-type');
   sel.querySelectorAll('option[data-ajout]').forEach(function(o){ o.remove(); });
   if (!type) { sel.selectedIndex = 0; return; }
@@ -2117,6 +2120,13 @@ async function remplirSelectStages(kidCourant, idSession) {
     .map(function(x){ return '<option value="'+x.kalisport_id+'"'+(String(x.kalisport_id)===String(kidCourant)?' selected':'')+'>'+x.nom+(x.date_debut?' — '+x.date_debut:'')+'</option>'; }).join('');
 }
 
+function formEstBF() { var t = document.getElementById('f-type'); return !!t && String(t.value || '').indexOf('Brevet') > -1; }
+// Brevets Fédéraux : plus de repas → champs repas masqués
+function majChampsRepas() {
+  var bf = formEstBF();
+  var g = document.getElementById('f-repas-global-champ'); if (g) g.style.display = bf ? 'none' : '';
+  document.querySelectorAll('.pres-repas').forEach(function(el){ el.style.display = bf ? 'none' : ''; });
+}
 function renderPresentielsForms() {
   var html = formPresentiels.map(function(p, i) {
     return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:var(--sand);border-radius:7px;flex-wrap:wrap;">'
@@ -2136,6 +2146,7 @@ function renderPresentielsForms() {
     + (formModeKal ? 'Aucun présentiel trouvé dans Kalisport pour ce stage.' : 'Aucun présentiel — clique sur + pour en ajouter.') + '</p>';
   // Session reliée à Kalisport : date, début, fin (et lieu s'il vient de Kalisport) non modifiables
   document.getElementById('f-pres-ajout').style.display = formModeKal ? 'none' : '';
+  majChampsRepas();
   document.getElementById('f-pres-aide').innerHTML = formModeKal
     ? '📅 <strong>Dates, horaires et lieux lus en direct dans Kalisport</strong> — pour les changer, modifie le stage dans Kalisport. Ici tu peux seulement préciser l\'heure de RDV, le repas, et le lieu s\'il n\'est pas renseigné dans Kalisport.'
     : 'Saisis chaque présentiel — ces dates alimentent les tâches, le programme dans les mails et les convocations.';
