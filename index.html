@@ -665,6 +665,7 @@ select.dec-non-admis option[value="NON ADMIS"]{background:#fee2e2;color:#991b1b;
     <div class="btn-row" style="margin-top:14px;">
       <button class="btn-p" id="btn-save-session" onclick="saveSession()">Créer la session</button>
       <button class="btn-g" onclick="closeAll()">Annuler</button>
+      <button class="btn-g" id="btn-suppr-session" onclick="supprimerSessionUI()" style="margin-left:auto;color:var(--terra);border-color:var(--terra);display:none;">🗑 Supprimer cette session</button>
     </div>
     <div id="r-session" style="font-size:12px;color:var(--terra);margin-top:6px;"></div>
   </div>
@@ -731,7 +732,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzx_yE_nMLFxLIG28tydeuFq2
 // Toutes les sorties mail arrivent UNIQUEMENT ici (adresse fixée dans le script Apps Script)
 var ME = 'agodart@hdfbasket.org';
 // Version du script Apps Script attendue par cette app (voir VERSION_SCRIPT dans Code.gs)
-var VERSION_ATTENDUE = '2026-12-09';
+var VERSION_ATTENDUE = '2026-12-10';
 var versionScript = '';
 
 var sessions = [], formateurs = [], currentSession = null;
@@ -2264,12 +2265,32 @@ async function openNewSession() {
   document.getElementById('f-civ2').value = '';
   document.getElementById('modal-session-titre').textContent = 'Nouvelle session';
   document.getElementById('btn-save-session').textContent = 'Créer la session';
+  document.getElementById('btn-suppr-session').style.display = 'none';
   // Ouvrir la section 1 par défaut
   document.querySelectorAll('.section-form-body').forEach(function(b) { b.classList.remove('open'); });
   document.querySelectorAll('[id$="-arr"]').forEach(function(a) { a.textContent = '▾'; });
   document.getElementById('s1').classList.add('open');
   document.getElementById('s1-arr').textContent = '▴';
   document.getElementById('modal-session').classList.add('open');
+}
+
+// Supprimer une session (ex. doublon) : la ligne est retirée du Sheet, une copie complète est gardée dans l'onglet Historique
+async function supprimerSessionUI() {
+  var s = sessions.find(function(x){ return x.id === sessionEnCoursDeModif; });
+  if (!s) { toast('Session introuvable'); return; }
+  var doublons = sessions.filter(function(x){ return x.id !== s.id && s.kalisport_id && String(x.kalisport_id) === String(s.kalisport_id); });
+  var msg = 'Supprimer définitivement « ' + (s.code_kalisport || s.nom) + ' » ?\n\n'
+    + 'La ligne sera retirée de l\'onglet Sessions (une copie complète est gardée dans l\'onglet Historique).\n'
+    + 'Le suivi de cette ligne (mails envoyés, RDV…) sera perdu.'
+    + (doublons.length ? '\n\nL\'autre ligne reliée au même stage Kalisport (« ' + (doublons[0].code_kalisport || doublons[0].nom) + ' ») sera conservée.' : '');
+  if (!confirm(msg)) return;
+  var res = await api('supprimerSession', { id: s.id });
+  if (!res || res.error) { toast('Erreur : ' + ((res && res.error) || 'suppression impossible')); return; }
+  sessions = sessions.filter(function(x){ return x.id !== s.id; });
+  closeAll();
+  if (currentSession && currentSession.id === s.id) fermerSession();
+  renderTDB(); renderTaches();
+  toast('🗑 Session supprimée');
 }
 
 async function modifierSession() {
@@ -2339,6 +2360,7 @@ async function modifierSession() {
   document.querySelectorAll('[id$="-arr"]').forEach(function(a) { a.textContent = '▴'; });
   document.getElementById('modal-session-titre').textContent = 'Modifier la session';
   document.getElementById('btn-save-session').textContent = 'Enregistrer les modifications';
+  document.getElementById('btn-suppr-session').style.display = '';
   // Forcer le type EN DERNIER (après tous les autres set())
   choisirType(s.type);
   document.getElementById('modal-session').classList.add('open');
