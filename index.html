@@ -732,7 +732,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzx_yE_nMLFxLIG28tydeuFq2
 // Toutes les sorties mail arrivent UNIQUEMENT ici (adresse fixée dans le script Apps Script)
 var ME = 'agodart@hdfbasket.org';
 // Version du script Apps Script attendue par cette app (voir VERSION_SCRIPT dans Code.gs)
-var VERSION_ATTENDUE = '2026-12-10';
+var VERSION_ATTENDUE = '2026-12-11';
 var versionScript = '';
 
 var sessions = [], formateurs = [], currentSession = null;
@@ -1030,9 +1030,14 @@ function renderTDB() {
   document.getElementById('tdb-body').innerHTML = liste.map(function(s) {
     // Payé — saisie manuelle
     var payVal = String(s.paiement_manuel || '');
-    var payComplet = payVal.toLowerCase() === 'complet' || payVal === '✓';
-    var payHtml = '<input type="text" value="'+(payVal).replace(/"/g,'&quot;')+'" placeholder="ex: 10/12" style="width:55px;font-size:11px;text-align:center;" onclick="event.stopPropagation();" onblur="updSessionTDB(this,\''+s.id+'\',\'paiement_manuel\')">'
-      + (payComplet ? '' : '<button class="tdb-action" style="font-size:9px;margin-left:2px;" onclick="event.stopPropagation();marquerPayeComplet(\''+s.id+'\')">✓</button>');
+    // « Complet » = case verte ; le texte saisi (ex. 9/9) est conservé
+    var payComplet = !!s.paiement_complet || payVal.toLowerCase() === 'complet' || payVal === '✓';
+    var payHtml = '<input type="text" value="'+(payVal).replace(/"/g,'&quot;')+'" placeholder="ex: 10/12" style="width:55px;font-size:11px;text-align:center;'
+      + (payComplet ? 'background:#dcfce7;border-color:#16a34a;color:#166534;font-weight:700;' : '') + '"'
+      + (payComplet ? ' title="Paiements complets'+(qsDate(s.paiement_complet)?' (le '+qsDate(s.paiement_complet)+')':'')+'"' : '')
+      + ' onclick="event.stopPropagation();" onblur="updSessionTDB(this,\''+s.id+'\',\'paiement_manuel\')">'
+      + '<button class="tdb-action" style="font-size:9px;margin-left:2px;'+(payComplet?'background:#16a34a;color:#fff;border-color:#16a34a;':'')+'" title="'
+      + (payComplet ? 'Complet — cliquer pour annuler' : 'Marquer les paiements comme complets') + '" onclick="event.stopPropagation();marquerPayeComplet(\''+s.id+'\')">✓</button>';
 
     // Admis ♂ et ♀ séparés
     var admisM = String(s.admis_m_manuel || '');
@@ -1295,10 +1300,15 @@ function onConvocationPDFSelected(input) {
 }
 
 async function marquerPayeComplet(id) {
-  majSessionLocale(id, { paiement_manuel: 'Complet' });
+  var s = sessions.find(function(x){ return x.id === id; }); if (!s) return;
+  var pv = String(s.paiement_manuel || '');
+  var etaitComplet = !!s.paiement_complet || pv.toLowerCase() === 'complet' || pv === '✓';
+  var f = { paiement_complet: etaitComplet ? '' : isoAujourdhui() };
+  if (etaitComplet && (pv.toLowerCase() === 'complet' || pv === '✓')) f.paiement_manuel = '';   // ancien marquage texte
+  majSessionLocale(id, f);
   renderTDB();
-  var res = await api('updateSession', { id: id, fields: { paiement_manuel: 'Complet' } });
-  toast(res && res.error ? 'Erreur : ' + res.error : '✓ Paiements : Complet');
+  var res = await api('updateSession', { id: id, fields: f });
+  toast(res && res.error ? 'Erreur : ' + res.error : (etaitComplet ? 'Paiements : repassés « à suivre »' : '✓ Paiements complets'));
 }
 
 
@@ -1895,7 +1905,7 @@ function exportTDB() {
     ['Code Kalisport','code_kalisport'],['Nom','nom'],['Type','type'],['Secteur','secteur'],['Statut','statut_stage'],
     ['Début','date_debut'],['Fin','date_fin'],['Fin inscription','date_fin_inscription'],
     ['Formateur', function(s){ return [s.formateur_civilite,s.formateur_nom,s.formateur_prenom].filter(Boolean).join(' '); }],
-    ['Email formateur','formateur_email'],['Payés','paiement_manuel'],['Admis H','admis_m_manuel'],['Admis F','admis_f_manuel'],
+    ['Email formateur','formateur_email'],['Payés','paiement_manuel'],['Paiements complets le','paiement_complet'],['Admis H','admis_m_manuel'],['Admis F','admis_f_manuel'],
     ['QS envoi 1','statut_qs_envoi1'],['QS relance','statut_qs_relance'],['Diplômes','statut_diplomes'],
     ['Doc salarié','doc_salarie'],['Virements','virement_info'],['Bilan clôturé le','bilan_cloture'],['Rém. formateur','rem_formateur'],
     ['Dernier point','date_revue'],['État', function(s){ return estTerminee(s) ? 'Terminée' : 'En cours'; }]
@@ -2290,7 +2300,7 @@ async function supprimerSessionUI() {
   closeAll();
   if (currentSession && currentSession.id === s.id) fermerSession();
   renderTDB(); renderTaches();
-  toast('🗑 Session supprimée');
+  toast('🗑 Session supprimée — Planning mis à jour');
 }
 
 async function modifierSession() {
